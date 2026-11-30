@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { Await } from "react-router";
 import type { Route } from "./+types/post";
 import styles from "./post.module.css";
-import { fetchDocumentBySlug, fetchPublication, NotFoundError } from "@skyscribe-sdk/core";
+import { NotFoundError } from "@skyscribe-sdk/core";
 import type { StandardDocument } from "@skyscribe-sdk/core";
 import { documentMeta } from "@skyscribe-sdk/react-router-framework";
 import { ScribeContent } from "@skyscribe-sdk/react";
@@ -10,8 +10,9 @@ import { LikeButton, SubscribeButton, ShareButton } from "@skyscribe-sdk/social"
 import "@skyscribe-sdk/styles";
 import { SITE_AUTHOR, SITE_URL } from "~/config";
 import { contributorCredits, estimateReadTime, formatDate } from "~/utils";
-import { Link } from "react-router";
+import { Link, redirect } from "react-router";
 import { fetchWithFastPath } from "~/lib/pdsRetry.server";
+import { fetchDocumentInCategory, MovedError } from "~/lib/documentInCategory.server";
 import PdsRetrySpinner from "~/components/PdsRetrySpinner/PdsRetrySpinner";
 import PdsDownError from "~/components/PdsDownError/PdsDownError";
 
@@ -33,17 +34,22 @@ export function meta({ loaderData }: Route.MetaArgs) {
 }
 
 export async function loader({ request, params }: Route.LoaderArgs) {
-  const { articleSlug } = params;
-  if (!articleSlug) throw new Error("Missing route param: articleSlug");
+  const { groupSlug, articleSlug } = params;
+  if (!groupSlug || !articleSlug) throw new Error("Missing route params: groupSlug, articleSlug");
   try {
     return await fetchWithFastPath(async () => {
-      const [article, site] = await Promise.all([
-        fetchDocumentBySlug(SITE_AUTHOR, SITE_URL, articleSlug, request.signal),
-        fetchPublication(SITE_AUTHOR, SITE_URL, request.signal),
-      ]);
+      const { article, site } = await fetchDocumentInCategory(
+        SITE_AUTHOR,
+        SITE_URL,
+        groupSlug,
+        articleSlug,
+        "",
+        request.signal,
+      );
       return { article, documentUri: article.uri, publicationUri: site.uri, site };
     }, request.signal);
   } catch (error) {
+    if (error instanceof MovedError) throw redirect(error.to, 301);
     if (error instanceof NotFoundError) throw new Response("Not Found", { status: 404 });
     throw error;
   }
