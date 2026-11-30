@@ -33,8 +33,8 @@ const mockSite: StandardPublication = {
   categories: [],
 };
 
-const makeArgs = (articleSlug?: string) =>
-  ({ request: new Request("https://example.com"), params: { articleSlug } }) as never;
+const makeArgs = (articleSlug?: string, groupSlug = "tech") =>
+  ({ request: new Request("https://example.com"), params: { groupSlug, articleSlug } }) as never;
 
 beforeEach(() => {
   vi.mocked(fetchDocumentBySlug).mockReset();
@@ -58,12 +58,12 @@ describe("post loader", () => {
       "test-author",
       "https://test.example.com",
       "hello-world",
-      expect.any(AbortSignal),
+      { signal: expect.any(AbortSignal), category: "tech" },
     );
   });
 
   it("throws when articleSlug param is missing", async () => {
-    await expect(loader(makeArgs())).rejects.toThrow("Missing route param: articleSlug");
+    await expect(loader(makeArgs())).rejects.toThrow("Missing route params: groupSlug, articleSlug");
   });
 
   it("throws a 404 Response when the article slug does not exist", async () => {
@@ -80,6 +80,22 @@ describe("post loader", () => {
 
     expect(thrown).toBeInstanceOf(Response);
     expect((thrown as Response).status).toBe(404);
+  });
+
+  it("redirects an article found in another Category to its own URL (SDK ADR 0006)", async () => {
+    vi.mocked(fetchDocumentBySlug).mockRejectedValue(new NotFoundError("not in this Category"));
+    vi.mocked(fetchPublication).mockResolvedValue({
+      ...mockSite,
+      categories: [
+        { slug: "life", title: "Life", documents: [{ uri: documentUri, title: "Hello World", slug: "hello-world", coverImageUrl: null, createdAt: "" }] },
+      ],
+    });
+
+    const thrown = await loader(makeArgs("hello-world", "tech")).catch((e: unknown) => e);
+
+    expect(thrown).toBeInstanceOf(Response);
+    expect((thrown as Response).status).toBe(301);
+    expect((thrown as Response).headers.get("Location")).toBe("/life/hello-world");
   });
 
   it("returns status retrying when either fetch fails transiently, resolving once a retry succeeds", async () => {
