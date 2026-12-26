@@ -218,6 +218,16 @@ function PostContent({
         </div>
       )}
       <ScribeContent html={content} className={styles.postContentContainer} />
+      <div className={styles.skyscribeBadge}>
+        <a href="https://skyscribe.app">
+          <img
+            src="/images/published-with-skyscribe-light.svg"
+            alt="Published with SkyScribe"
+            width={212}
+            height={32}
+          />
+        </a>
+      </div>
     </>
   );
 }
