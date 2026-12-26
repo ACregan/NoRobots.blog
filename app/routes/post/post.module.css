@@ -41,7 +41,20 @@
   margin-top: 0;
 }
 .postContentContainer {
-  padding-bottom: 10rem;
+  padding-bottom: 4rem;
+}
+/* SkyScribe's own badge (skyscribe.app/brand). Clears an image floated at the
+   end of the article. Sized in rem so it grows with the text on big screens. */
+.skyscribeBadge {
+  clear: both;
+  display: flex;
+  justify-content: flex-end;
+  padding-bottom: 4rem;
+}
+.skyscribeBadge img {
+  display: block;
+  width: 21.2rem;
+  height: 3.2rem;
 }
 .meta {
   display: flex;
