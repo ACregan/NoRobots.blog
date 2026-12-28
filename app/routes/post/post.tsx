@@ -2,8 +2,8 @@ import { Suspense } from "react";
 import { Await } from "react-router";
 import type { Route } from "./+types/post";
 import styles from "./post.module.css";
-import { NotFoundError } from "@skyscribe-sdk/core";
-import type { StandardDocument } from "@skyscribe-sdk/core";
+import { fetchDocumentPage, NotFoundError } from "@skyscribe-sdk/core";
+import type { DocumentPage, StandardDocument } from "@skyscribe-sdk/core";
 import { documentMeta } from "@skyscribe-sdk/react-router-framework";
 import { ScribeContent } from "@skyscribe-sdk/react";
 import { LikeButton, SubscribeButton, ShareButton } from "@skyscribe-sdk/social";
@@ -12,7 +12,6 @@ import { SITE_AUTHOR, SITE_URL } from "~/config";
 import { contributorCredits, estimateReadTime, formatDate } from "~/utils";
 import { Link, redirect } from "react-router";
 import { fetchWithFastPath } from "~/lib/pdsRetry.server";
-import { fetchDocumentInCategory, MovedError } from "~/lib/documentInCategory.server";
 import PdsRetrySpinner from "~/components/PdsRetrySpinner/PdsRetrySpinner";
 import PdsDownError from "~/components/PdsDownError/PdsDownError";
 
@@ -36,23 +35,40 @@ export function meta({ loaderData }: Route.MetaArgs) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { groupSlug, articleSlug } = params;
   if (!groupSlug || !articleSlug) throw new Error("Missing route params: groupSlug, articleSlug");
+  let result;
   try {
-    return await fetchWithFastPath(async () => {
-      const { article, site } = await fetchDocumentInCategory(
-        SITE_AUTHOR,
-        SITE_URL,
-        groupSlug,
-        articleSlug,
-        "",
-        request.signal,
-      );
-      return { article, documentUri: article.uri, publicationUri: site.uri, site };
-    }, request.signal);
+    result = await fetchWithFastPath(
+      () =>
+        fetchDocumentPage(SITE_AUTHOR, SITE_URL, articleSlug, {
+          category: groupSlug,
+          signal: request.signal,
+        }),
+      request.signal,
+    );
   } catch (error) {
-    if (error instanceof MovedError) throw redirect(error.to, 301);
     if (error instanceof NotFoundError) throw new Response("Not Found", { status: 404 });
     throw error;
   }
+
+  if (result.status === "retrying") {
+    return { status: "retrying" as const, data: result.data.then(toPostData) };
+  }
+  // The article lives in another Category now: old links keep working.
+  if (result.data.status === "moved") throw redirect(result.data.path, 301);
+  return { status: "ok" as const, data: toPostData(result.data) };
+}
+
+function toPostData(page: DocumentPage) {
+  // Only on the retry path, where the page is already being streamed and
+  // it's too late to redirect: PdsDownError shows its not-found message.
+  if (page.status === "moved") throw new NotFoundError(`Document moved to ${page.path}`);
+  const { document, publication } = page;
+  return {
+    article: document,
+    documentUri: document.uri,
+    publicationUri: publication.uri,
+    site: publication,
+  };
 }
 
 export default function Post({ loaderData }: Route.ComponentProps) {
